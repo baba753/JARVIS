@@ -55,14 +55,20 @@ jobs:
             echo "Warning: mipmap-xxxhdpi/ic_launcher.png not found"
           fi
           if [ ! -f ./gradlew ]; then
-            gradle wrapper --gradle-distribution-type all
+            gradle wrapper --distribution-type all || gradle wrapper || true
           fi
-          chmod +x ./gradlew
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+          fi
 
       - name: Build Debug APK
         run: |
           cd "$PROJ_DIR"
-          ./gradlew assembleDebug --stacktrace
+          if [ -x ./gradlew ]; then
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
