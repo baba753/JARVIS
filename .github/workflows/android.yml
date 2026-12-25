@@ -22,55 +22,44 @@ jobs:
       - name: Locate Android project root
         run: |
           set -e
-          if [ -f "settings.gradle.kts" ] && [ -d "app" ]; then
-            PROJ_DIR="."
-          elif [ -f "JARVIS-AI-Android/settings.gradle.kts" ]; then
-            PROJ_DIR="JARVIS-AI-Android"
-          else
-            PROJ_DIR=$(find . -maxdepth 5 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1 || true)
+          ROOT="."
+          if [ ! -f "$ROOT/settings.gradle.kts" ]; then
+            FOUND=$(find . -maxdepth 4 -name "settings.gradle.kts" | head -n 1 || true)
+            if [ -n "$FOUND" ]; then
+              ROOT=$(dirname "$FOUND")
+            fi
           fi
-          test -n "$PROJ_DIR"
-          echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
-          echo "Using project dir: $PROJ_DIR"
+          echo "ANDROID_ROOT=$ROOT" >> "$GITHUB_ENV"
+          echo "Using Android root: $ROOT"
+          test -f "$ROOT/settings.gradle.kts"
+          test -f "$ROOT/app/build.gradle.kts"
 
-      - name: Ensure Gradle Wrapper exists
-        working-directory: ${{ env.PROJ_DIR }}
+      - name: Ensure Gradle Wrapper JAR
         run: |
           set -e
-          mkdir -p gradle/wrapper
-          cat <<'EOF' > gradle/wrapper/gradle-wrapper.properties
-          distributionBase=GRADLE_USER_HOME
-          distributionPath=wrapper/dists
-          distributionUrl=https\://services.gradle.org/distributions/gradle-8.9-bin.zip
-          networkTimeout=10000
-          validateDistributionUrl=true
-          zipStoreBase=GRADLE_USER_HOME
-          zipStorePath=wrapper/dists
-          EOF
-
-          if [ ! -f "./gradlew" ]; then
-            cat <<'EOF' > gradlew
-          #!/usr/bin/env sh
-          exec gradle "$@"
-          EOF
+          ROOT="${ANDROID_ROOT:-.}"
+          cd "$ROOT"
+          chmod +x ./gradlew || true
+          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            if command -v gradle >/dev/null 2>&1; then
+              gradle wrapper --gradle-version 8.9 --distribution-type bin
+            else
+              curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+              unzip -q /tmp/gradle.zip -d /tmp/gradle-dist
+              /tmp/gradle-dist/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin
+            fi
           fi
-          chmod +x ./gradlew
 
       - name: Build Debug APK
-        working-directory: ${{ env.PROJ_DIR }}
         run: |
           set -e
-          if command -v gradle >/dev/null 2>&1 && [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
-            gradle wrapper --gradle-version 8.9 --distribution-type bin || true
-          fi
-          if [ -f "gradle/wrapper/gradle-wrapper.jar" ]; then
-            ./gradlew assembleDebug --stacktrace
-          else
-            gradle assembleDebug --stacktrace
-          fi
+          ROOT="${ANDROID_ROOT:-.}"
+          cd "$ROOT"
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-debug-apk
-          path: ${{ env.PROJ_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.ANDROID_ROOT }}/app/build/outputs/apk/debug/*.apk
