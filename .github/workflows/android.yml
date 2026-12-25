@@ -25,15 +25,33 @@ jobs:
       - name: Locate Android project root
         run: |
           set -e
+
+          # Agar zip repo mein hai aur settings.gradle.kts abhi nahi mila to extract karein
+          if [ ! -f "settings.gradle.kts" ] && [ ! -f "JARVIS-AI-Android/settings.gradle.kts" ]; then
+            ZIP_FILE=$(find . -maxdepth 3 -name "*.zip" | head -n 1 || true)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Extracting $ZIP_FILE ..."
+              mkdir -p extracted_proj
+              unzip -q -o "$ZIP_FILE" -d extracted_proj
+            fi
+          fi
+
           if [ -f "settings.gradle.kts" ] && [ -d "app" ]; then
             PROJ_DIR="."
           elif [ -f "JARVIS-AI-Android/settings.gradle.kts" ]; then
             PROJ_DIR="JARVIS-AI-Android"
           else
-            PROJ_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
+            PROJ_DIR=$(find . -maxdepth 5 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1 || true)
           fi
+
+          if [ -z "$PROJ_DIR" ]; then
+            echo "ERROR: settings.gradle.kts not found. Repository contents:"
+            ls -la
+            find . -maxdepth 3
+            exit 1
+          fi
+
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
-          test -n "$PROJ_DIR"
           echo "Using project dir: $PROJ_DIR"
 
       - name: Ensure Gradle Wrapper exists
