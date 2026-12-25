@@ -17,11 +17,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Extract uploaded project ZIP
         run: |
@@ -43,6 +42,16 @@ jobs:
           echo "Using Android root: $ROOT"
           test -f "$ROOT/settings.gradle.kts" || test -f "$ROOT/settings.gradle"
           test -f "$ROOT/app/build.gradle.kts" || test -f "$ROOT/app/build.gradle"
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.zip') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Ensure Gradle Wrapper JAR
         run: |
