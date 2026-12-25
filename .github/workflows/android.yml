@@ -19,23 +19,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Locate Android project root
         run: |
           set -e
-
-          # Agar zip repo mein hai aur settings.gradle.kts abhi nahi mila to extract karein
-          if [ ! -f "settings.gradle.kts" ] && [ ! -f "JARVIS-AI-Android/settings.gradle.kts" ]; then
-            ZIP_FILE=$(find . -maxdepth 3 -name "*.zip" | head -n 1 || true)
-            if [ -n "$ZIP_FILE" ]; then
-              echo "Extracting $ZIP_FILE ..."
-              mkdir -p extracted_proj
-              unzip -q -o "$ZIP_FILE" -d extracted_proj
-            fi
-          fi
-
           if [ -f "settings.gradle.kts" ] && [ -d "app" ]; then
             PROJ_DIR="."
           elif [ -f "JARVIS-AI-Android/settings.gradle.kts" ]; then
@@ -43,51 +32,45 @@ jobs:
           else
             PROJ_DIR=$(find . -maxdepth 5 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1 || true)
           fi
-
-          if [ -z "$PROJ_DIR" ]; then
-            echo "ERROR: settings.gradle.kts not found. Repository contents:"
-            ls -la
-            find . -maxdepth 3
-            exit 1
-          fi
-
+          test -n "$PROJ_DIR"
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
-          echo "Using project dir: $PROJ_DIR"
 
-      - name: Ensure Gradle Wrapper exists
+      - name: Ensure Gradle Wrapper 8.9 (AGP 8.7.3 compatible)
         working-directory: ${{ env.PROJ_DIR }}
         run: |
           set -e
-          if [ ! -f "./gradlew" ]; then
-            mkdir -p gradle/wrapper
-            cat <<'EOF' > gradle/wrapper/gradle-wrapper.properties
+          mkdir -p gradle/wrapper
+          cat <<'EOF' > gradle/wrapper/gradle-wrapper.properties
           distributionBase=GRADLE_USER_HOME
           distributionPath=wrapper/dists
-          distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.9-bin.zip
           networkTimeout=10000
           validateDistributionUrl=true
           zipStoreBase=GRADLE_USER_HOME
           zipStorePath=wrapper/dists
           EOF
-            if command -v gradle >/dev/null 2>&1; then
-              gradle wrapper --gradle-version 8.7 --distribution-type bin
-            else
-              echo "Gradle CLI not installed; checking for gradle-wrapper.jar"
-            fi
+
+          if [ ! -f "./gradlew" ]; then
+            cat <<'EOF' > gradlew
+          #!/usr/bin/env sh
+          exec gradle "$@"
+          EOF
+            chmod +x gradlew
           fi
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
+
+          # Agar gradle-wrapper.jar missing ho to Gradle cache/distro se nikal kar rakhein
+          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            if command -v gradle >/dev/null 2>&1; then
+              gradle wrapper --gradle-version 8.9 --distribution-type bin || true
+            fi
           fi
 
       - name: Build Debug APK
         working-directory: ${{ env.PROJ_DIR }}
         run: |
           set -e
-          if [ -f "./gradlew" ]; then
-            ./gradlew assembleDebug --stacktrace
-          else
-            gradle assembleDebug --stacktrace
-          fi
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
