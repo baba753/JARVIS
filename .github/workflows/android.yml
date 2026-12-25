@@ -19,9 +19,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Locate Android project root
         run: |
           set -e
@@ -34,8 +31,9 @@ jobs:
           fi
           test -n "$PROJ_DIR"
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
+          echo "Using project dir: $PROJ_DIR"
 
-      - name: Ensure Gradle Wrapper 8.9 (AGP 8.7.3 compatible)
+      - name: Ensure Gradle Wrapper exists
         working-directory: ${{ env.PROJ_DIR }}
         run: |
           set -e
@@ -55,22 +53,21 @@ jobs:
           #!/usr/bin/env sh
           exec gradle "$@"
           EOF
-            chmod +x gradlew
           fi
-
-          # Agar gradle-wrapper.jar missing ho to Gradle cache/distro se nikal kar rakhein
-          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
-            if command -v gradle >/dev/null 2>&1; then
-              gradle wrapper --gradle-version 8.9 --distribution-type bin || true
-            fi
-          fi
+          chmod +x ./gradlew
 
       - name: Build Debug APK
         working-directory: ${{ env.PROJ_DIR }}
         run: |
           set -e
-          chmod +x ./gradlew
-          ./gradlew assembleDebug --stacktrace
+          if command -v gradle >/dev/null 2>&1 && [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            gradle wrapper --gradle-version 8.9 --distribution-type bin || true
+          fi
+          if [ -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
