@@ -1,3 +1,4 @@
+
 name: Build JARVIS Debug APK
 
 on:
@@ -13,6 +14,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Extract Android Project ZIP
+        run: |
+          set -e
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)
+          test -n "$ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d .
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -22,44 +30,27 @@ jobs:
       - name: Locate Android project root
         run: |
           set -e
-          ROOT="."
-          if [ ! -f "$ROOT/settings.gradle.kts" ]; then
-            FOUND=$(find . -maxdepth 4 -name "settings.gradle.kts" | head -n 1 || true)
-            if [ -n "$FOUND" ]; then
-              ROOT=$(dirname "$FOUND")
-            fi
-          fi
-          echo "ANDROID_ROOT=$ROOT" >> "$GITHUB_ENV"
-          echo "Using Android root: $ROOT"
-          test -f "$ROOT/settings.gradle.kts"
-          test -f "$ROOT/app/build.gradle.kts"
+          test -f settings.gradle.kts
+          test -f app/build.gradle.kts
+          echo "Android project root verified."
 
       - name: Ensure Gradle Wrapper JAR
         run: |
           set -e
-          ROOT="${ANDROID_ROOT:-.}"
-          cd "$ROOT"
           chmod +x ./gradlew || true
-          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
-            if command -v gradle >/dev/null 2>&1; then
-              gradle wrapper --gradle-version 8.9 --distribution-type bin
-            else
-              curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
-              unzip -q /tmp/gradle.zip -d /tmp/gradle-dist
-              /tmp/gradle-dist/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin
-            fi
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d /tmp/gradle-dist
+            /tmp/gradle-dist/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin
           fi
 
       - name: Build Debug APK
         run: |
-          set -e
-          ROOT="${ANDROID_ROOT:-.}"
-          cd "$ROOT"
           chmod +x ./gradlew
           ./gradlew assembleDebug --stacktrace
 
-      - name: Upload Debug APK artifact
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-debug-apk
-          path: ${{ env.ANDROID_ROOT }}/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
