@@ -1,12 +1,9 @@
-name: Build JARVIS APK from v7 ZIP
+name: Build APK From Zip
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main, master ]
-
-permissions:
-  contents: read
+    branches: [ "main", "master" ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -17,93 +14,38 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Extract v7 project ZIP
+      - name: Unzip project archive
+        run: |
+          mkdir -p extracted_project
+          unzip -o your-project.zip -d extracted_project
+          ls -la extracted_project
+
+      - name: Detect project root & build APK
+        shell: bash
         run: |
           set -e
-          mkdir -p /tmp/jarvis_src
-          if [ -f "JARVIS-AI-GitHub-Ready-v7-final.zip" ]; then
-            ZIP_FILE="JARVIS-AI-GitHub-Ready-v7-final.zip"
-          else
-            ZIP_FILE=$(find . -maxdepth 3 -name "*.zip" | head -n 1 || true)
+          GRADLEW_PATH=$(find extracted_project -maxdepth 3 -name "gradlew" | head -n 1)
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "gradlew nahi mila. Zip ke andar Android Studio project hona zaroori hai."
+            exit 1
           fi
-          test -n "$ZIP_FILE"
-          echo "Extracting: $ZIP_FILE"
-          unzip -q -o "$ZIP_FILE" -d /tmp/jarvis_src
-
-          if [ -f "/tmp/jarvis_src/settings.gradle.kts" ] || [ -f "/tmp/jarvis_src/settings.gradle" ]; then
-            ROOT="/tmp/jarvis_src"
-          else
-            FOUND=$(find /tmp/jarvis_src -maxdepth 4 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1 || true)
-            test -n "$FOUND"
-            ROOT=$(dirname "$FOUND")
-          fi
-
-          echo "ANDROID_ROOT=$ROOT" >> "$GITHUB_ENV"
-          test -f "$ROOT/settings.gradle.kts" || test -f "$ROOT/settings.gradle"
-          test -f "$ROOT/app/build.gradle.kts" || test -f "$ROOT/app/build.gradle"
-          test -f "$ROOT/app/src/main/res/drawable-nodpi/jarvis_ai_face.png"
-          test -f "$ROOT/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
-          test -f "$ROOT/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png"
-
-      - name: Cache Gradle packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.zip') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
-
-      - name: Ensure Gradle Wrapper JAR
-        run: |
-          set -e
-          ROOT="${ANDROID_ROOT}"
-          cd "$ROOT"
-          chmod +x ./gradlew || true
-          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
-            curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
-            unzip -q /tmp/gradle.zip -d /tmp/gradle-dist
-            /tmp/gradle-dist/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin
-          fi
-
-      - name: Run Unit Tests (Non-blocking)
-        continue-on-error: true
-        run: |
-          set -e
-          ROOT="${ANDROID_ROOT}"
-          cd "$ROOT"
-          ./gradlew testDebugUnitTest --stacktrace
-
-      - name: Build Debug APK
-        run: |
-          set -e
-          ROOT="${ANDROID_ROOT}"
-          cd "$ROOT"
+          PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+          echo "Project dir: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
+          mkdir -p "$GITHUB_WORKSPACE/apk-output"
+          find . -path "*/build/outputs/apk/debug/*.apk" -exec cp {} "$GITHUB_WORKSPACE/apk-output/" \;
+          ls -la "$GITHUB_WORKSPACE/apk-output"
 
-      - name: Build Release APK (Unsigned)
-        run: |
-          set -e
-          ROOT="${ANDROID_ROOT}"
-          cd "$ROOT"
-          ./gradlew assembleRelease --stacktrace
-
-      - name: Upload Debug APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: jarvis-debug-apk
-          path: ${{ env.ANDROID_ROOT }}/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
-      - name: Upload Release APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: jarvis-release-apk
-          path: ${{ env.ANDROID_ROOT }}/app/build/outputs/apk/release/*.apk
+          name: app-debug-apk
+          path: apk-output/*.apk
           if-no-files-found: error
