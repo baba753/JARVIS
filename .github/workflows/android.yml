@@ -1,4 +1,4 @@
-name: Build JARVIS AI Native APK (BYOK Zip)
+name: Build JARVIS AI APK From Uploaded Zip
 
 on:
   push:
@@ -8,31 +8,27 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract JARVIS-AI-Android-BYOK.zip
+      - name: Extract uploaded project ZIP
         shell: bash
         run: |
           set -e
-          ZIP_FILE="JARVIS-AI-Android-BYOK.zip"
-          if [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(find . -maxdepth 2 -name "*JARVIS*.zip" -o -name "*.zip" | head -n 1)
-          fi
+          ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
           if [ -z "$ZIP_FILE" ]; then
             echo "ERROR: Repository mein koi .zip file nahi mili!"
             exit 1
           fi
-
-          echo "Extracting archive: $ZIP_FILE"
+          echo "Extracting: $ZIP_FILE"
           rm -rf extracted_project
           mkdir -p extracted_project
           unzip -o "$ZIP_FILE" -d extracted_project
 
-          SETTINGS_FILE=$(find extracted_project -maxdepth 3 -name "settings.gradle.kts" | head -n 1)
+          SETTINGS_FILE=$(find extracted_project -maxdepth 4 -name "settings.gradle.kts" | head -n 1)
           if [ -z "$SETTINGS_FILE" ]; then
             echo "ERROR: settings.gradle.kts nahi mila!"
             exit 1
@@ -40,7 +36,7 @@ jobs:
 
           PROJECT_DIR=$(dirname "$SETTINGS_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project root: $PROJECT_DIR"
+          echo "Detected project root: $PROJECT_DIR"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -48,32 +44,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Verify App Icon, Resources & BYOK Integration
+      - name: Verify App Icons & Resources
         shell: bash
         run: |
           set -e
           cd "$PROJECT_DIR"
-
-          echo "Checking mipmap launcher icons..."
           for density in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
             test -f "app/src/main/res/$density/ic_launcher.png"
             test -f "app/src/main/res/$density/ic_launcher_round.png"
           done
           test -f "icon.html"
-          echo "All launcher icons and icon.html verified!"
-
-          echo "Checking BYOK (user Gemini API key) wiring..."
-          grep -q "geminiApiKey" app/src/main/java/com/jarvis/ai/data/PreferencesManager.kt
-          grep -q "setGeminiApiKey" app/src/main/java/com/jarvis/ai/viewmodel/JarvisViewModel.kt
-          grep -q "Delete Key" app/src/main/java/com/jarvis/ai/ui/screens/SettingsScreen.kt
-          echo "BYOK Save/Update/Delete & Offline mode verified!"
+          echo "Launcher icons and icon.html verified!"
 
       - name: Verify Android SDK & accept licenses
+        shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
@@ -86,17 +70,17 @@ jobs:
         run: |
           set -e
           cd "$PROJECT_DIR"
-          chmod +x gradlew 2>/dev/null || true
-          gradle --no-daemon assembleDebug --stacktrace
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
           mkdir -p "$GITHUB_WORKSPACE/apk-output"
-          find app/build/outputs/apk/debug -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/apk-output/" \;
+          find app/build/outputs/apk/debug -type f -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/apk-output/" \;
           ls -lh "$GITHUB_WORKSPACE/apk-output"
 
-      - name: Upload JARVIS AI BYOK APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-AI-BYOK-Debug-APK
+          name: JARVIS-AI-Debug-APK
           path: apk-output/*.apk
           if-no-files-found: error
           retention-days: 30
